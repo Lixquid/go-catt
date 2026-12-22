@@ -51,6 +51,11 @@ func useDarkStyle() bool {
 // overrides the detection. The selected style is customized to use a
 // zero document margin. Trailing padding is stripped from the output.
 func renderMarkdown(content string, w io.Writer) error {
+	return renderMarkdownWithWidth(content, w, terminalWidth())
+}
+
+// renderMarkdownWithWidth renders markdown using the supplied column width.
+func renderMarkdownWithWidth(content string, w io.Writer, width int) error {
 	style := "ascii"
 	if useDarkStyle() {
 		style = "dark"
@@ -58,6 +63,7 @@ func renderMarkdown(content string, w io.Writer) error {
 
 	r, err := glamour.NewTermRenderer(
 		glamour.WithStandardStyle(style),
+		glamour.WithWordWrap(width),
 		glamour.WithStylesFromJSONBytes([]byte(`{
     "document": {
         "margin": 0

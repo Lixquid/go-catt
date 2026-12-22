@@ -30,25 +30,25 @@ func isCSV(name string) bool {
 	return csvExtensions[strings.ToLower(filepath.Ext(name))]
 }
 
-// csvWrapWidth mirrors glamour's default WordWrap width (glamour.go:
-// defaultWidth). catt does not set WithWordWrap, so glamour renders
-// markdown tables at this width; the CSV table uses the same value.
-const csvWrapWidth = 80
-
 // renderCSV formats CSV content as a table. The first CSV row becomes
 // the table header. Cells are padded/truncated to the widest row so
 // ragged CSVs still produce a well-formed table. Newlines inside quoted
 // fields are collapsed to spaces so cells stay single-line, as in
 // markdown tables. Everything else in a cell is shown verbatim.
 func renderCSV(content string, w io.Writer) error {
+	return renderCSVWithWidth(content, w, terminalWidth())
+}
+
+// renderCSVWithWidth renders CSV using the supplied column width.
+func renderCSVWithWidth(content string, w io.Writer, width int) error {
 	records, err := parseCSV(content)
 	if err != nil {
 		return fmt.Errorf("failed to parse CSV: %w", err)
 	}
 	if len(records) == 0 {
-		// No records (e.g. empty file): fall back to the markdown
-		// renderer, same as an empty .md file.
-		return renderMarkdown(content, w)
+		// Empty content falls back to the markdown renderer, same as an
+		// empty .md file, at the same width.
+		return renderMarkdownWithWidth(content, w, width)
 	}
 
 	dark := useDarkStyle()
@@ -56,7 +56,7 @@ func renderCSV(content string, w io.Writer) error {
 	// regardless of terminal detection.
 	lipgloss.SetColorProfile(termenv.TrueColor)
 
-	fmt.Fprint(w, stripTrailingPadding(renderCSVTable(records, dark)))
+	fmt.Fprint(w, stripTrailingPadding(renderCSVTable(records, dark, width)))
 	return nil
 }
 
@@ -65,11 +65,11 @@ func renderCSV(content string, w io.Writer) error {
 // (glamour's MarginWriter padding). Unlike a glamour markdown block,
 // no leading blank line or trailing newline is emitted; the output
 // starts at the table's first line and ends at its last.
-func renderCSVTable(records [][]string, dark bool) string {
-	width := 0
+func renderCSVTable(records [][]string, dark bool, width int) string {
+	columns := 0
 	for _, row := range records {
-		if len(row) > width {
-			width = len(row)
+		if len(row) > columns {
+			columns = len(row)
 		}
 	}
 
@@ -95,7 +95,7 @@ func renderCSVTable(records [][]string, dark bool) string {
 	}
 
 	t := table.New().
-		Width(csvWrapWidth).
+		Width(width).
 		Wrap(true). // glamour defaults to wrapping table content
 		StyleFunc(func(_, col int) lipgloss.Style {
 			return cellStyle
@@ -106,15 +106,15 @@ func renderCSVTable(records [][]string, dark bool) string {
 		BorderRight(false).
 		BorderBottom(false)
 
-	headers := make([]string, width)
+	headers := make([]string, columns)
 	for j, cell := range records[0] {
 		headers[j] = sanitizeCSVCell(cell)
 	}
 	t = t.Headers(headers...)
 
 	for _, row := range records[1:] {
-		cells := make([]string, width)
-		for j := 0; j < width && j < len(row); j++ {
+		cells := make([]string, columns)
+		for j := 0; j < columns && j < len(row); j++ {
 			cells[j] = sanitizeCSVCell(row[j])
 		}
 		t = t.Row(cells...)
@@ -126,7 +126,7 @@ func renderCSVTable(records [][]string, dark bool) string {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString(padCSVLine(line, dark))
+		b.WriteString(padCSVLine(line, dark, width))
 	}
 	return b.String()
 }
@@ -134,14 +134,14 @@ func renderCSVTable(records [][]string, dark bool) string {
 // padCSVLine pads a line out to the wrap width with single spaces,
 // replicating glamour's MarginWriter: the document style colors the
 // padding spaces in the dark style; they are plain spaces otherwise.
-func padCSVLine(line string, dark bool) string {
+func padCSVLine(line string, dark bool, width int) string {
 	var b strings.Builder
 	b.WriteString(line)
 	pad := lipgloss.NewStyle()
 	if dark {
 		pad = pad.Foreground(lipgloss.Color("252"))
 	}
-	for i := lipgloss.Width(line); i < csvWrapWidth; i++ {
+	for i := lipgloss.Width(line); i < width; i++ {
 		b.WriteString(pad.Render(" "))
 	}
 	return b.String()
